@@ -208,16 +208,49 @@ export default function AdminView({ guests, settings }: Props) {
 /* ---------------- Paneles ---------------- */
 
 function HostPanel({ settings, count, onAdded }: { settings: Settings; count: number; onAdded: (id: string) => void }) {
+  const [name, setName] = useState(settings.host_name === "Anfitrión" ? "" : settings.host_name);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const clean = name.replace(/\s+/g, " ").trim();
+  const changed = clean !== "" && clean !== settings.host_name;
+
   return (
     <div className="panel-inner">
       <div className="panel-head">
-        <Avatar name={settings.host_name} color="#fafafa" size={48} />
-        <div>
-          <p className="eyebrow">Tú · superadmin</p>
-          <h2>{settings.host_name}</h2>
-        </div>
+        <Avatar name={clean || settings.host_name} color="#fafafa" size={48} />
+        <p className="eyebrow">Tú · superadmin</p>
       </div>
-      <p className="muted small">{count} personas en tu lista inicial.</p>
+      <form
+        className="rename"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!changed) return;
+          setError(null);
+          start(async () => {
+            const r = await saveSettings({ host_name: clean });
+            if (!r.ok) setError(r.error);
+          });
+        }}
+      >
+        <input
+          className="input input-title"
+          value={name}
+          maxLength={60}
+          placeholder="Escribe tu nombre"
+          aria-label="Tu nombre"
+          onChange={(e) => setName(e.target.value)}
+        />
+        {changed && (
+          <button className="btn btn-primary btn-sm" disabled={pending}>
+            {pending ? "Guardando…" : "Guardar"}
+          </button>
+        )}
+      </form>
+      {error && <p className="error small">{error}</p>}
+      <p className="muted small">
+        Así apareces en el centro del grafo y en cada invitación ("de parte de …"). {count} personas en tu lista
+        inicial.
+      </p>
       <h3>Añadir a mi lista</h3>
       <AddGuestForm parentId={null} onAdded={(g) => onAdded(g.id)} />
     </div>
