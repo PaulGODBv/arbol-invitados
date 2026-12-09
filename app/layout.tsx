@@ -6,7 +6,7 @@ const sans = Inter({ subsets: ["latin"], variable: "--font-sans", weight: ["400"
 
 export const metadata: Metadata = {
   title: "Invitación",
-  description: "Tu invitación personal",
+  description: "Tu invitación",
   robots: { index: false, follow: false },
 };
 

@@ -44,7 +44,7 @@ export default function GuestView({ me, inviterName, settings, tree, inviteBlock
     <main className="invite">
       <section className="hero">
         <div className="hero-copy">
-          <p className="eyebrow">Invitación personal · de parte de {inviterName}</p>
+          <p className="eyebrow">De parte de {inviterName}</p>
           <h1 className="display">{settings.event_title}</h1>
           <p className="lead">
             Hola, <b>{me.name}</b>. {settings.message ? "" : "Estás invitado/a."}
