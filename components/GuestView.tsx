@@ -19,9 +19,11 @@ type Props = {
   inviteBlockedReason: string | null;
   everyone: { id: string; name: string; status: Status }[];
   eventWhen: string;
+  /** Lo que le toca poner a este invitado ("" si no hay cuota). */
+  myShare: string;
 };
 
-export default function GuestView({ me, inviterName, settings, tree, inviteBlockedReason, everyone, eventWhen }: Props) {
+export default function GuestView({ me, inviterName, settings, tree, inviteBlockedReason, everyone, eventWhen, myShare }: Props) {
   const [pending, start] = useTransition();
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +52,7 @@ export default function GuestView({ me, inviterName, settings, tree, inviteBlock
             Hola, <b>{me.name}</b>. {settings.message ? "" : "Estás invitado/a."}
           </p>
           {settings.message && <p className="message">{settings.message}</p>}
-          {(settings.event_date || settings.event_place) && (
+          {(eventWhen || settings.event_place || myShare) && (
             <dl className="facts">
               {eventWhen && (
                 <div>
@@ -62,6 +64,12 @@ export default function GuestView({ me, inviterName, settings, tree, inviteBlock
                 <div>
                   <dt>Dónde</dt>
                   <dd>{settings.event_place}</dd>
+                </div>
+              )}
+              {myShare && (
+                <div>
+                  <dt>Tu aporte</dt>
+                  <dd>{myShare}</dd>
                 </div>
               )}
             </dl>

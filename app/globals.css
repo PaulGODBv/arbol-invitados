@@ -382,3 +382,12 @@ select.input { appearance: auto; }
 .blocked-name { font-weight: 500; text-decoration: line-through; text-decoration-color: var(--no); }
 .blocked-warn { color: var(--wait); }
 .blocked-warn .btn-link { background: none; border: 0; padding: 0; color: var(--orange); font: inherit; cursor: pointer; text-decoration: underline; }
+
+/* Presupuesto */
+.budget-inputs { display: grid; grid-template-columns: 1fr 120px; gap: 10px; }
+.budget-calc { display: grid; gap: 8px; border: 1px solid var(--graphite); background: var(--charcoal); border-radius: var(--r-card); padding: 14px 16px; }
+.budget-line { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 14px; color: var(--fog); }
+.budget-line b { color: var(--paper); font-weight: 500; }
+.budget-line .dot { display: inline-block; vertical-align: middle; margin-right: 6px; }
+.budget-total { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 8px 0; border-top: 1px solid var(--graphite); border-bottom: 1px solid var(--graphite); }
+.budget-total b { font-size: 24px; font-weight: 600; color: var(--orange); }

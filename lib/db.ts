@@ -45,6 +45,9 @@ create table if not exists public.settings (
   max_invites   int  not null default 0,
   allow_invites boolean not null default true
 );
+alter table public.settings add column if not exists quota      numeric(12,2) not null default 0;
+alter table public.settings add column if not exists currency   text not null default '$';
+alter table public.settings add column if not exists quota_host boolean not null default true;
 insert into public.settings (id) values (1) on conflict (id) do nothing;
 create table if not exists public.blocked (
   id         uuid primary key default gen_random_uuid(),
@@ -59,10 +62,28 @@ notify pgrst, 'reload schema';
 `;
 
 const GUEST_COLS = ["name", "username", "code", "parent_id", "status", "responded_at"] as const;
-const SETTINGS_COLS = ["event_title", "host_name", "event_date", "event_place", "message", "max_invites", "allow_invites"] as const;
+const SETTINGS_COLS = [
+  "event_title",
+  "host_name",
+  "event_date",
+  "event_place",
+  "message",
+  "max_invites",
+  "allow_invites",
+  "quota",
+  "currency",
+  "quota_host",
+] as const;
 
 function iso(v: unknown) {
   return v instanceof Date ? v.toISOString() : v == null ? null : String(v);
+}
+
+/** Fila de settings -> Settings (numeric llega como texto desde postgres.js). */
+function toSettings(r: Record<string, unknown> | null | undefined): Settings {
+  const { id: _id, ...rest } = (r ?? {}) as Partial<Settings> & { id?: number };
+  const s = { ...DEFAULT_SETTINGS, ...rest };
+  return { ...s, quota: Number(s.quota) || 0, max_invites: Number(s.max_invites) || 0 };
 }
 
 function toGuest(r: Record<string, unknown>): Guest {
@@ -142,8 +163,7 @@ class PgStore implements Store {
   async getSettings() {
     await this.ready;
     const rows = await this.sql`select * from public.settings where id = 1`;
-    const { id: _id, ...rest } = (rows[0] ?? {}) as Settings & { id?: number };
-    return { ...DEFAULT_SETTINGS, ...rest };
+    return toSettings(rows[0]);
   }
 
   async updateSettings(patch: Partial<Settings>) {
@@ -183,9 +203,10 @@ async function createSchema(pgUrl: string) {
   }
 }
 
+/** Falta una tabla o una columna nueva: hay que (re)aplicar el esquema. */
 function missingTable(e: unknown) {
   const code = (e as { code?: string })?.code;
-  return code === "PGRST205" || code === "42P01";
+  return code === "PGRST205" || code === "42P01" || code === "PGRST204" || code === "42703";
 }
 
 class SupabaseStore implements Store {
@@ -232,11 +253,24 @@ class SupabaseStore implements Store {
   }
 
   async getSettings() {
-    const data = await this.run<(Settings & { id?: number }) | null>(() =>
-      this.sb.from("settings").select("*").eq("id", 1).maybeSingle(),
-    );
-    const { id: _id, ...rest } = data ?? ({} as Settings & { id?: number });
-    return { ...DEFAULT_SETTINGS, ...rest };
+    const get = () => this.sb.from("settings").select("*").eq("id", 1).maybeSingle();
+    let data = await this.run<Record<string, unknown> | null>(get);
+    // Base creada antes de que existieran columnas nuevas: select * no falla, solo no las trae.
+    if (data && SETTINGS_COLS.some((c) => !(c in data!)) && this.pgUrl && !this.bootstrapped) {
+      this.bootstrapped = true;
+      try {
+        await createSchema(this.pgUrl);
+        for (let i = 0; i < 6; i++) {
+          data = await this.run<Record<string, unknown> | null>(get);
+          const row = data;
+          if (!row || SETTINGS_COLS.every((c) => c in row)) break;
+          await new Promise((r) => setTimeout(r, 700));
+        }
+      } catch (e) {
+        console.error("No se pudo actualizar el esquema:", e); // la invitación sigue funcionando
+      }
+    }
+    return toSettings(data);
   }
 
   async updateSettings(patch: Partial<Settings>) {
@@ -266,7 +300,7 @@ class FileStore implements Store {
   private async read(): Promise<FileData> {
     try {
       const raw = JSON.parse(await fs.readFile(this.file, "utf8")) as FileData;
-      return { guests: raw.guests ?? [], settings: { ...DEFAULT_SETTINGS, ...raw.settings }, blocked: raw.blocked ?? [] };
+      return { guests: raw.guests ?? [], settings: toSettings(raw.settings), blocked: raw.blocked ?? [] };
     } catch {
       return { guests: [], settings: { ...DEFAULT_SETTINGS }, blocked: [] };
     }

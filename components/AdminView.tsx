@@ -19,6 +19,7 @@ import Avatar from "./Avatar";
 import { colorMap } from "@/lib/graph";
 import ShareBox from "./ShareBox";
 import AddGuestForm from "./AddGuestForm";
+import { formatMoney } from "@/lib/money";
 
 type Props = { guests: TreeGuest[]; settings: Settings; blocked: Blocked[] };
 
@@ -63,6 +64,7 @@ export default function AdminView({ guests, settings, blocked }: Props) {
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showBlocked, setShowBlocked] = useState(false);
+  const [showBudget, setShowBudget] = useState(false);
 
   const byId = useMemo(() => new Map(guests.map((g) => [g.id, g])), [guests]);
   const colors = useMemo(() => colorMap(guests, true), [guests]);
@@ -147,6 +149,10 @@ export default function AdminView({ guests, settings, blocked }: Props) {
               Reorganizar
             </button>
           )}
+          <button className="btn btn-ghost btn-sm" onClick={() => setShowBudget(true)}>
+            Presupuesto
+            {settings.quota > 0 && <span className="count">{formatMoney(budget(stats, settings).total, settings.currency)}</span>}
+          </button>
           <button className="btn btn-ghost btn-sm" onClick={() => setShowBlocked(true)}>
             Lista negra{blocked.length > 0 && <span className="count">{blocked.length}</span>}
           </button>
@@ -215,6 +221,7 @@ export default function AdminView({ guests, settings, blocked }: Props) {
         )}
       </div>
 
+      {showBudget && <BudgetModal settings={settings} stats={stats} onClose={() => setShowBudget(false)} />}
       {showSettings && <SettingsModal settings={settings} onClose={() => setShowSettings(false)} />}
       {showBlocked && (
         <BlockedModal
@@ -724,6 +731,127 @@ function BlockedModal({
           </ul>
         )}
       </div>
+    </div>
+  );
+}
+
+/* ---------------- Presupuesto ---------------- */
+
+type Stats = { total: number; confirmado: number; pendiente: number; rechazado: number };
+
+/** Cuentan los confirmados y los pendientes (y tú, si quieres); los que no van, no. */
+function budget(stats: Stats, s: Pick<Settings, "quota" | "quota_host">) {
+  const host = s.quota_host ? 1 : 0;
+  const people = stats.confirmado + stats.pendiente + host;
+  const sure = stats.confirmado + host;
+  return { people, sure, total: people * s.quota, sureTotal: sure * s.quota };
+}
+
+function BudgetModal({ settings, stats, onClose }: { settings: Settings; stats: Stats; onClose: () => void }) {
+  const [quota, setQuota] = useState(settings.quota ? String(settings.quota) : "");
+  const [currency, setCurrency] = useState(settings.currency);
+  const [host, setHost] = useState(settings.quota_host);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+
+  const q = Number(quota.replace(",", ".")) || 0;
+  const b = budget(stats, { quota: q, quota_host: host });
+  const money = (n: number) => formatMoney(n, currency.trim());
+  const changed = q !== settings.quota || currency.trim() !== settings.currency || host !== settings.quota_host;
+
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <form
+        className="card modal"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          setError(null);
+          start(async () => {
+            const r = await saveSettings({ quota: q, currency: currency.trim(), quota_host: host });
+            if (!r.ok) setError(r.error);
+            else onClose();
+          });
+        }}
+      >
+        <div className="card-head">
+          <h2>Presupuesto</h2>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Cerrar">
+            ✕
+          </button>
+        </div>
+        <p className="muted small">
+          Cada persona pone la misma cuota. Cada invitado solo ve lo que le toca a él, nunca el total.
+        </p>
+        <div className="budget-inputs">
+          <label>
+            <span className="label">Cuota por persona</span>
+            <input
+              className="input"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="0.01"
+              placeholder="0"
+              value={quota}
+              onChange={(e) => setQuota(e.target.value)}
+            />
+          </label>
+          <label>
+            <span className="label">Moneda</span>
+            <input
+              className="input"
+              maxLength={6}
+              placeholder="S/, $, €"
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
+            />
+          </label>
+        </div>
+        <label className="check">
+          <input type="checkbox" checked={host} onChange={(e) => setHost(e.target.checked)} />
+          <span>Contarme a mí también</span>
+        </label>
+
+        <div className="budget-calc">
+          <div className="budget-line">
+            <span>
+              {stats.confirmado} confirmados + {stats.pendiente} pendientes{host ? " + tú" : ""}
+            </span>
+            <b>{b.people} personas</b>
+          </div>
+          <div className="budget-line">
+            <span>
+              {b.people} × {money(q)}
+            </span>
+          </div>
+          <div className="budget-total">
+            <span>Total esperado</span>
+            <b>{money(b.total)}</b>
+          </div>
+          <div className="budget-line s-confirmado">
+            <span>
+              <span className="dot" /> Ya confirmado ({b.sure} {b.sure === 1 ? "persona" : "personas"})
+            </span>
+            <b>{money(b.sureTotal)}</b>
+          </div>
+          {stats.rechazado > 0 && (
+            <p className="muted small">
+              {stats.rechazado} {stats.rechazado === 1 ? "persona no va" : "personas no van"} y no cuentan.
+            </p>
+          )}
+        </div>
+
+        {error && <p className="error small">{error}</p>}
+        <div className="modal-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Cancelar
+          </button>
+          <button className="btn btn-primary" disabled={pending || !changed}>
+            {pending ? "Guardando…" : "Guardar"}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

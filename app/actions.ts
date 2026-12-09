@@ -186,6 +186,13 @@ export async function saveSettings(patch: Partial<Settings>): Promise<ActionResu
   }
   if (patch.max_invites !== undefined) clean.max_invites = Math.max(0, Math.floor(Number(patch.max_invites) || 0));
   if (patch.allow_invites !== undefined) clean.allow_invites = !!patch.allow_invites;
+  if (patch.quota !== undefined) {
+    const q = Math.round(Number(patch.quota) * 100) / 100;
+    if (!Number.isFinite(q) || q < 0 || q > 9_999_999) return fail("La cuota no es válida.");
+    clean.quota = q;
+  }
+  if (patch.currency !== undefined) clean.currency = String(patch.currency).trim().slice(0, 6);
+  if (patch.quota_host !== undefined) clean.quota_host = !!patch.quota_host;
   await db().updateSettings(clean);
   refresh();
   return { ok: true, data: null };

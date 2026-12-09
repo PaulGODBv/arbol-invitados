@@ -4,6 +4,7 @@ import { getSession } from "@/lib/session";
 import type { TreeGuest } from "@/lib/types";
 import GuestView from "@/components/GuestView";
 import { formatEventDate } from "@/lib/date";
+import { formatMoney } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +48,7 @@ export default async function Home() {
     <GuestView
       everyone={everyone}
       eventWhen={settings.event_date ? formatEventDate(settings.event_date) : ""}
+      myShare={settings.quota > 0 && me.status !== "rechazado" ? formatMoney(settings.quota, settings.currency) : ""}
       me={{ id: me.id, name: me.name, status: me.status, username: me.username }}
       inviterName={inviter ?? settings.host_name}
       settings={settings}

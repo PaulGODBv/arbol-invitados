@@ -25,6 +25,11 @@ create table if not exists public.settings (
   allow_invites boolean not null default true
 );
 
+-- Presupuesto: cuota por persona (0 = sin presupuesto). "add column" para bases ya creadas.
+alter table public.settings add column if not exists quota      numeric(12,2) not null default 0;
+alter table public.settings add column if not exists currency   text not null default '$';
+alter table public.settings add column if not exists quota_host boolean not null default true;
+
 insert into public.settings (id) values (1) on conflict (id) do nothing;
 
 -- RLS activado y SIN políticas: nadie puede leer/escribir con la clave pública.
