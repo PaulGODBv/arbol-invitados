@@ -24,15 +24,16 @@ Sin variables de Supabase, los datos se guardan en `.data/db.json`.
 ## Publicar (Supabase + Vercel)
 
 1. En https://vercel.com → **Add New → Project** → importa el repositorio.
-2. En el proyecto: **Storage → Supabase** (integración de Vercel). Vercel recibe sola la variable
-   `POSTGRES_URL`; nadie copia claves a mano.
+2. En el proyecto: **Storage → Supabase** (integración de Vercel). Vercel recibe solas las variables
+   (`SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `POSTGRES_URL`…); nadie copia claves a mano.
 3. En **Settings → Environment Variables** añade `ADMIN_PASSWORD` (una contraseña larga).
 4. **Redeploy**. Las tablas se crean solas en la primera visita (`CREATE TABLE IF NOT EXISTS`);
    `supabase/schema.sql` queda como referencia por si prefieres crearlas a mano.
 5. Entra en `https://tu-app.vercel.app/entrar` con usuario `admin` y tu contraseña.
 
-Alternativa sin la integración: define `SUPABASE_URL` y `SUPABASE_SECRET_KEY` (clave secreta de
-Project Settings → API) en lugar de `POSTGRES_URL`.
+La app habla con Supabase por su API HTTP (`SUPABASE_URL` + `SUPABASE_SECRET_KEY`), que no deja
+conexiones abiertas en las funciones de Vercel. `POSTGRES_URL` solo se usa para crear las tablas la
+primera vez, o como respaldo si faltan las claves de la API.
 
 > Si cambias `ADMIN_PASSWORD`, se cierran todas las sesiones de admin abiertas.
 

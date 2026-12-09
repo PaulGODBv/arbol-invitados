@@ -79,7 +79,15 @@ class PgStore implements Store {
 
   constructor(url: string) {
     // prepare:false porque el pooler de Supabase (puerto 6543) trabaja en modo transacción
-    this.sql = postgres(cleanUrl(url), { prepare: false, max: 1, ssl: "require", idle_timeout: 20 });
+    this.sql = postgres(cleanUrl(url), {
+      prepare: false,
+      max: 1,
+      ssl: "require",
+      connect_timeout: 10,
+      idle_timeout: 5, // cerrar pronto: una conexión congelada por Vercel puede quedar muerta
+      max_lifetime: 60,
+      onnotice: () => {},
+    });
     this.ready = this.sql.unsafe(SCHEMA).catch((e) => {
       this.ready = Promise.resolve(); // no bloquear para siempre; el error saldrá en la siguiente consulta
       throw e;
@@ -136,48 +144,69 @@ class PgStore implements Store {
 
 /* ---------------- Supabase con clave secreta (alternativa) ---------------- */
 
-class SupabaseStore implements Store {
-  constructor(private sb: SupabaseClient) {}
+/** Crea las tablas con una conexión Postgres de un solo uso (si hay POSTGRES_URL). */
+async function createSchema(pgUrl: string) {
+  const sql = postgres(cleanUrl(pgUrl), { prepare: false, max: 1, ssl: "require", connect_timeout: 10, onnotice: () => {} });
+  try {
+    await sql.unsafe(SCHEMA);
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+}
 
-  async listGuests() {
-    const { data, error } = await this.sb.from("guests").select("*").order("created_at");
+function missingTable(e: unknown) {
+  const code = (e as { code?: string })?.code;
+  return code === "PGRST205" || code === "42P01";
+}
+
+class SupabaseStore implements Store {
+  private bootstrapped = false;
+  constructor(private sb: SupabaseClient, private pgUrl?: string) {}
+
+  /** Ejecuta la consulta; si las tablas aún no existen, las crea una vez y reintenta. */
+  private async run<T>(q: () => PromiseLike<{ data: unknown; error: unknown }>): Promise<T> {
+    let { data, error } = await q();
+    if (error && missingTable(error) && this.pgUrl && !this.bootstrapped) {
+      this.bootstrapped = true;
+      await createSchema(this.pgUrl);
+      ({ data, error } = await q());
+    }
     if (error) throw error;
-    return data as Guest[];
+    return data as T;
+  }
+
+  listGuests() {
+    return this.run<Guest[]>(() => this.sb.from("guests").select("*").order("created_at"));
   }
 
   async findGuest(field: GuestField, value: string) {
-    const { data, error } = await this.sb.from("guests").select("*").eq(field, value).maybeSingle();
-    if (error) throw error;
-    return (data as Guest) ?? null;
+    const g = await this.run<Guest | null>(() => this.sb.from("guests").select("*").eq(field, value).maybeSingle());
+    return g ?? null;
   }
 
-  async insertGuest(g: NewGuest) {
-    const { data, error } = await this.sb.from("guests").insert(g).select().single();
-    if (error) throw error;
-    return data as Guest;
+  insertGuest(g: NewGuest) {
+    return this.run<Guest>(() => this.sb.from("guests").insert(g).select().single());
   }
 
   async updateGuest(id: string, patch: Partial<Guest>) {
-    const { error } = await this.sb.from("guests").update(patch).eq("id", id);
-    if (error) throw error;
+    await this.run(() => this.sb.from("guests").update(patch).eq("id", id));
   }
 
   async deleteGuest(id: string) {
     // on delete cascade borra toda la rama
-    const { error } = await this.sb.from("guests").delete().eq("id", id);
-    if (error) throw error;
+    await this.run(() => this.sb.from("guests").delete().eq("id", id));
   }
 
   async getSettings() {
-    const { data, error } = await this.sb.from("settings").select("*").eq("id", 1).maybeSingle();
-    if (error) throw error;
-    const { id: _id, ...rest } = (data ?? {}) as Settings & { id?: number };
+    const data = await this.run<(Settings & { id?: number }) | null>(() =>
+      this.sb.from("settings").select("*").eq("id", 1).maybeSingle(),
+    );
+    const { id: _id, ...rest } = data ?? ({} as Settings & { id?: number });
     return { ...DEFAULT_SETTINGS, ...rest };
   }
 
   async updateSettings(patch: Partial<Settings>) {
-    const { error } = await this.sb.from("settings").upsert({ id: 1, ...patch });
-    if (error) throw error;
+    await this.run(() => this.sb.from("settings").upsert({ id: 1, ...patch }));
   }
 }
 
@@ -257,12 +286,15 @@ export function db(): Store {
   const pgUrl = process.env.POSTGRES_URL;
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (pgUrl) {
-    store = new PgStore(pgUrl);
-  } else if (url && key) {
+  // Primero la API HTTP de Supabase: no deja conexiones abiertas, así que no se cuelga
+  // cuando Vercel congela la función entre peticiones. Postgres directo queda de respaldo.
+  if (url && key) {
     store = new SupabaseStore(
       createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }),
+      pgUrl,
     );
+  } else if (pgUrl) {
+    store = new PgStore(pgUrl);
   } else {
     if (process.env.VERCEL) {
       throw new Error("Falta la base de datos: conecta Supabase al proyecto en Vercel (POSTGRES_URL).");
