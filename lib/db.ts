@@ -4,6 +4,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import crypto from "crypto";
 import { DEFAULT_SETTINGS, type Guest, type NewGuest, type Settings } from "./types";
+import type { Blocked } from "./blocklist";
 
 type GuestField = "id" | "code" | "username";
 
@@ -15,6 +16,9 @@ interface Store {
   deleteGuest(id: string): Promise<void>;
   getSettings(): Promise<Settings>;
   updateSettings(patch: Partial<Settings>): Promise<void>;
+  listBlocked(): Promise<Blocked[]>;
+  insertBlocked(b: { name: string; key: string }): Promise<Blocked>;
+  deleteBlocked(id: string): Promise<void>;
 }
 
 /* ---------------- Postgres directo (Supabase vía integración de Vercel) ---------------- */
@@ -42,8 +46,16 @@ create table if not exists public.settings (
   allow_invites boolean not null default true
 );
 insert into public.settings (id) values (1) on conflict (id) do nothing;
+create table if not exists public.blocked (
+  id         uuid primary key default gen_random_uuid(),
+  name       text not null check (char_length(name) between 1 and 60),
+  key        text not null unique,
+  created_at timestamptz not null default now()
+);
 alter table public.guests   enable row level security;
 alter table public.settings enable row level security;
+alter table public.blocked  enable row level security;
+notify pgrst, 'reload schema';
 `;
 
 const GUEST_COLS = ["name", "username", "code", "parent_id", "status", "responded_at"] as const;
@@ -140,6 +152,23 @@ class PgStore implements Store {
     if (!cols.length) return;
     await this.sql`update public.settings set ${this.sql(patch as Record<string, unknown>, cols)} where id = 1`;
   }
+
+  async listBlocked() {
+    await this.ready;
+    const rows = await this.sql`select * from public.blocked order by created_at`;
+    return rows.map((r) => ({ id: String(r.id), name: String(r.name), key: String(r.key), created_at: iso(r.created_at) ?? "" }));
+  }
+
+  async insertBlocked(b: { name: string; key: string }) {
+    await this.ready;
+    const [r] = await this.sql`insert into public.blocked (name, key) values (${b.name}, ${b.key}) returning *`;
+    return { id: String(r.id), name: String(r.name), key: String(r.key), created_at: iso(r.created_at) ?? "" };
+  }
+
+  async deleteBlocked(id: string) {
+    await this.ready;
+    await this.sql`delete from public.blocked where id = ${id}`;
+  }
 }
 
 /* ---------------- Supabase con clave secreta (alternativa) ---------------- */
@@ -169,7 +198,12 @@ class SupabaseStore implements Store {
     if (error && missingTable(error) && this.pgUrl && !this.bootstrapped) {
       this.bootstrapped = true;
       await createSchema(this.pgUrl);
-      ({ data, error } = await q());
+      // La API tarda un momento en ver las tablas nuevas
+      for (let i = 0; i < 6; i++) {
+        ({ data, error } = await q());
+        if (!error || !missingTable(error)) break;
+        await new Promise((r) => setTimeout(r, 700));
+      }
     }
     if (error) throw error;
     return data as T;
@@ -208,11 +242,23 @@ class SupabaseStore implements Store {
   async updateSettings(patch: Partial<Settings>) {
     await this.run(() => this.sb.from("settings").upsert({ id: 1, ...patch }));
   }
+
+  listBlocked() {
+    return this.run<Blocked[]>(() => this.sb.from("blocked").select("*").order("created_at"));
+  }
+
+  insertBlocked(b: { name: string; key: string }) {
+    return this.run<Blocked>(() => this.sb.from("blocked").insert(b).select().single());
+  }
+
+  async deleteBlocked(id: string) {
+    await this.run(() => this.sb.from("blocked").delete().eq("id", id));
+  }
 }
 
 /* ---------------- Archivo local (solo para probar sin Supabase) ---------------- */
 
-type FileData = { guests: Guest[]; settings: Settings };
+type FileData = { guests: Guest[]; settings: Settings; blocked: Blocked[] };
 
 class FileStore implements Store {
   private file = path.join(process.cwd(), ".data", "db.json");
@@ -220,9 +266,9 @@ class FileStore implements Store {
   private async read(): Promise<FileData> {
     try {
       const raw = JSON.parse(await fs.readFile(this.file, "utf8")) as FileData;
-      return { guests: raw.guests ?? [], settings: { ...DEFAULT_SETTINGS, ...raw.settings } };
+      return { guests: raw.guests ?? [], settings: { ...DEFAULT_SETTINGS, ...raw.settings }, blocked: raw.blocked ?? [] };
     } catch {
-      return { guests: [], settings: { ...DEFAULT_SETTINGS } };
+      return { guests: [], settings: { ...DEFAULT_SETTINGS }, blocked: [] };
     }
   }
 
@@ -273,6 +319,25 @@ class FileStore implements Store {
   async updateSettings(patch: Partial<Settings>) {
     const d = await this.read();
     d.settings = { ...d.settings, ...patch };
+    await this.write(d);
+  }
+
+  async listBlocked() {
+    return (await this.read()).blocked;
+  }
+
+  async insertBlocked(b: { name: string; key: string }) {
+    const d = await this.read();
+    if (d.blocked.some((x) => x.key === b.key)) throw Object.assign(new Error("duplicado"), { code: "23505" });
+    const row: Blocked = { ...b, id: crypto.randomUUID(), created_at: new Date().toISOString() };
+    d.blocked.push(row);
+    await this.write(d);
+    return row;
+  }
+
+  async deleteBlocked(id: string) {
+    const d = await this.read();
+    d.blocked = d.blocked.filter((x) => x.id !== id);
     await this.write(d);
   }
 }

@@ -1,7 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { deleteGuest, logout, moveGuest, renameGuest, saveSettings, setGuestStatus } from "@/app/actions";
+import {
+  addBlocked,
+  deleteGuest,
+  logout,
+  moveGuest,
+  removeBlocked,
+  renameGuest,
+  saveSettings,
+  setGuestStatus,
+} from "@/app/actions";
+import { blockedBy, type Blocked } from "@/lib/blocklist";
 import { STATUS_LABEL, type Settings, type Status, type TreeGuest } from "@/lib/types";
 import GuestTree, { HOST_ID } from "./GuestTree";
 import { formatEventDate, isEventDate, joinEventDate, splitEventDate } from "@/lib/date";
@@ -10,7 +20,7 @@ import { colorMap } from "@/lib/graph";
 import ShareBox from "./ShareBox";
 import AddGuestForm from "./AddGuestForm";
 
-type Props = { guests: TreeGuest[]; settings: Settings };
+type Props = { guests: TreeGuest[]; settings: Settings; blocked: Blocked[] };
 
 function norm(s: string) {
   return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -45,13 +55,14 @@ function subtreeIds(guests: TreeGuest[], id: string) {
   return out;
 }
 
-export default function AdminView({ guests, settings }: Props) {
+export default function AdminView({ guests, settings, blocked }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [relayout, setRelayout] = useState(0);
   const [view, setView] = useState<"arbol" | "lista">("arbol");
   const [query, setQuery] = useState("");
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showBlocked, setShowBlocked] = useState(false);
 
   const byId = useMemo(() => new Map(guests.map((g) => [g.id, g])), [guests]);
   const colors = useMemo(() => colorMap(guests, true), [guests]);
@@ -136,6 +147,9 @@ export default function AdminView({ guests, settings }: Props) {
               Reorganizar
             </button>
           )}
+          <button className="btn btn-ghost btn-sm" onClick={() => setShowBlocked(true)}>
+            Lista negra{blocked.length > 0 && <span className="count">{blocked.length}</span>}
+          </button>
           <button className="btn btn-ghost btn-sm" onClick={() => setShowSettings(true)}>
             Ajustes
           </button>
@@ -202,6 +216,17 @@ export default function AdminView({ guests, settings }: Props) {
       </div>
 
       {showSettings && <SettingsModal settings={settings} onClose={() => setShowSettings(false)} />}
+      {showBlocked && (
+        <BlockedModal
+          blocked={blocked}
+          guests={guests}
+          onClose={() => setShowBlocked(false)}
+          onOpenGuest={(id) => {
+            setShowBlocked(false);
+            goTo(id);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -592,6 +617,113 @@ function EventDateField({ value, onChange }: { value: string; onChange: (v: stri
       ) : date ? (
         <span className="muted small">Se verá así: {formatEventDate(value)}</span>
       ) : null}
+    </div>
+  );
+}
+
+/* ---------------- Lista negra ---------------- */
+
+function BlockedModal({
+  blocked,
+  guests,
+  onClose,
+  onOpenGuest,
+}: {
+  blocked: Blocked[];
+  guests: TreeGuest[];
+  onClose: () => void;
+  onOpenGuest: (id: string) => void;
+}) {
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+
+  // Invitados que ya están dentro y coinciden con cada entrada
+  const already = (b: Blocked) => guests.filter((g) => blockedBy(g.name, [b]));
+
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="card modal" onClick={(e) => e.stopPropagation()}>
+        <div className="card-head">
+          <h2>Lista negra</h2>
+          <button className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Cerrar">
+            ✕
+          </button>
+        </div>
+        <p className="muted small">
+          Nadie podrá añadir a estas personas ni cambiarle el nombre a alguien para colarlas. No importan las
+          mayúsculas ni las tildes: <b>juan perez</b> bloquea a «Juan Pérez», «JUAN PÉREZ» y «Juan Carlos Pérez». Si
+          pones una sola palabra, bloquea a todos los que la lleven.
+        </p>
+        <form
+          className="rename"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setError(null);
+            start(async () => {
+              const r = await addBlocked(name);
+              if (!r.ok) setError(r.error);
+              else setName("");
+            });
+          }}
+        >
+          <input
+            className="input"
+            placeholder="Nombre y apellido"
+            aria-label="Nombre a bloquear"
+            maxLength={60}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <button className="btn btn-primary" disabled={pending || !name.trim()}>
+            Bloquear
+          </button>
+        </form>
+        {error && <p className="error small">{error}</p>}
+
+        {blocked.length === 0 ? (
+          <p className="muted small">Todavía no hay nadie en la lista negra.</p>
+        ) : (
+          <ul className="blocked-list">
+            {blocked.map((b) => {
+              const inside = already(b);
+              return (
+                <li key={b.id}>
+                  <div className="blocked-main">
+                    <span className="blocked-name">{b.name}</span>
+                    {inside.length > 0 && (
+                      <span className="small blocked-warn">
+                        Ya está invitado:{" "}
+                        {inside.map((g, i) => (
+                          <span key={g.id}>
+                            {i > 0 && ", "}
+                            <button type="button" className="btn-link" onClick={() => onOpenGuest(g.id)}>
+                              {g.name}
+                            </button>
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={pending}
+                    onClick={() =>
+                      start(async () => {
+                        const r = await removeBlocked(b.id);
+                        if (!r.ok) setError(r.error);
+                      })
+                    }
+                  >
+                    Quitar
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

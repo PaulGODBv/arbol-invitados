@@ -373,3 +373,12 @@ select.input { appearance: auto; }
 .people-list li.me { background: var(--charcoal); }
 .people-name { flex: 1; font-weight: 500; font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 520px) { .date-row { flex-wrap: wrap; } .date-row .input[type="date"] { flex-basis: 100%; } }
+
+/* ---------- Lista negra ---------- */
+.btn .count { margin-left: 6px; font-size: 11px; background: var(--graphite); color: var(--cloud); border-radius: 9999px; padding: 1px 7px; }
+.blocked-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.blocked-list li { display: flex; align-items: center; gap: 12px; border: 1px solid var(--graphite); border-radius: 10px; padding: 8px 8px 8px 14px; background: var(--obsidian); }
+.blocked-main { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.blocked-name { font-weight: 500; text-decoration: line-through; text-decoration-color: var(--no); }
+.blocked-warn { color: var(--wait); }
+.blocked-warn .btn-link { background: none; border: 0; padding: 0; color: var(--orange); font: inherit; cursor: pointer; text-decoration: underline; }

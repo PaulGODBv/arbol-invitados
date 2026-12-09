@@ -12,6 +12,7 @@ import {
   startGuestSession,
 } from "@/lib/session";
 import type { ActionResult, Settings, Status, TreeGuest } from "@/lib/types";
+import { blockedBy, nameKey, type Blocked } from "@/lib/blocklist";
 
 function refresh() {
   revalidatePath("/", "layout");
@@ -25,6 +26,13 @@ function cleanName(raw: unknown) {
   const name = String(raw ?? "").replace(/\s+/g, " ").trim();
   if (!name) return null;
   return name.slice(0, 60);
+}
+
+/** Mensaje de rechazo si el nombre está en la lista negra (al admin se le dice por qué). */
+async function blockedReason(name: string, role: "admin" | "guest") {
+  const hit = blockedBy(name, await db().listBlocked());
+  if (!hit) return null;
+  return role === "admin" ? `«${hit.name}» está en tu lista negra.` : "No se puede añadir a esta persona.";
 }
 
 /* ---------------- Entrar / salir ---------------- */
@@ -72,6 +80,8 @@ export async function addGuest(parentId: string | null, rawName: string): Promis
   if (!s) return fail("Sesión no válida.");
   const name = cleanName(rawName);
   if (!name) return fail("Escribe un nombre.");
+  const blocked = await blockedReason(name, s.role);
+  if (blocked) return fail(blocked);
 
   if (s.role === "guest") {
     const settings = await db().getSettings();
@@ -122,6 +132,8 @@ export async function renameGuest(id: string, rawName: string): Promise<ActionRe
   if (!ctx) return fail("No tienes permiso.");
   const name = cleanName(rawName);
   if (!name) return fail("Escribe un nombre.");
+  const blocked = await blockedReason(name, ctx.session.role);
+  if (blocked) return fail(blocked);
   await db().updateGuest(id, { name });
   refresh();
   return { ok: true, data: null };
@@ -175,6 +187,34 @@ export async function saveSettings(patch: Partial<Settings>): Promise<ActionResu
   if (patch.max_invites !== undefined) clean.max_invites = Math.max(0, Math.floor(Number(patch.max_invites) || 0));
   if (patch.allow_invites !== undefined) clean.allow_invites = !!patch.allow_invites;
   await db().updateSettings(clean);
+  refresh();
+  return { ok: true, data: null };
+}
+
+/* ---------------- Lista negra (solo admin) ---------------- */
+
+export async function addBlocked(rawName: string): Promise<ActionResult<Blocked>> {
+  const s = await getSession();
+  if (s?.role !== "admin") return fail("Solo el anfitrión.");
+  const name = cleanName(rawName);
+  const key = name ? nameKey(name) : "";
+  if (!name || !key) return fail("Escribe un nombre.");
+  const list = await db().listBlocked();
+  if (list.some((b) => b.key === key)) return fail("Ese nombre ya está en la lista negra.");
+  try {
+    const row = await db().insertBlocked({ name, key });
+    refresh();
+    return { ok: true, data: row };
+  } catch (e) {
+    if ((e as { code?: string })?.code === "23505") return fail("Ese nombre ya está en la lista negra.");
+    throw e;
+  }
+}
+
+export async function removeBlocked(id: string): Promise<ActionResult> {
+  const s = await getSession();
+  if (s?.role !== "admin") return fail("Solo el anfitrión.");
+  await db().deleteBlocked(id);
   refresh();
   return { ok: true, data: null };
 }

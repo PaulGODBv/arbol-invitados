@@ -10,7 +10,7 @@ export default async function Admin() {
   const session = await getSession();
   if (session?.role !== "admin") redirect("/entrar");
 
-  const [all, settings] = await Promise.all([db().listGuests(), db().getSettings()]);
+  const [all, settings, blocked] = await Promise.all([db().listGuests(), db().getSettings(), db().listBlocked()]);
   const guests: TreeGuest[] = all.map((g) => ({
     id: g.id,
     name: g.name,
@@ -21,5 +21,5 @@ export default async function Admin() {
     code: g.code,
   }));
 
-  return <AdminView guests={guests} settings={settings} />;
+  return <AdminView guests={guests} settings={settings} blocked={blocked} />;
 }

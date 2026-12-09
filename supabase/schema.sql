@@ -31,3 +31,12 @@ insert into public.settings (id) values (1) on conflict (id) do nothing;
 -- La app solo accede desde el servidor con la clave secreta.
 alter table public.guests   enable row level security;
 alter table public.settings enable row level security;
+
+-- Lista negra: nombres que nadie puede añadir (key = nombre sin tildes, en minúsculas)
+create table if not exists public.blocked (
+  id         uuid primary key default gen_random_uuid(),
+  name       text not null check (char_length(name) between 1 and 60),
+  key        text not null unique,
+  created_at timestamptz not null default now()
+);
+alter table public.blocked enable row level security;
