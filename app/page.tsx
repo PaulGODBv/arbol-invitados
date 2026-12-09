@@ -36,9 +36,9 @@ export default async function Home() {
   else if (settings.max_invites > 0 && directCount >= settings.max_invites)
     inviteBlockedReason = `Ya añadiste el máximo de ${settings.max_invites} invitados.`;
 
-  // Lista de todos (solo nombre y estado): sin quién invitó a quién ni credenciales.
+  // Lista de todos (solo el nombre): sin estados, sin quién invitó a quién ni credenciales.
   const everyone = all
-    .map((g) => ({ id: g.id, name: g.name, status: g.status }))
+    .map((g) => ({ id: g.id, name: g.name }))
     .sort((a, b) => a.name.localeCompare(b.name, "es"));
 
   return (

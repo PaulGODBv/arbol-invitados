@@ -17,7 +17,7 @@ type Props = {
   settings: Settings;
   tree: TreeGuest[];
   inviteBlockedReason: string | null;
-  everyone: { id: string; name: string; status: Status }[];
+  everyone: { id: string; name: string }[];
   eventWhen: string;
 };
 

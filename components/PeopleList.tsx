@@ -1,19 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { STATUS_LABEL, type Status } from "@/lib/types";
+import { useState } from "react";
 import { BRANCH_COLORS, ROOT_COLOR } from "@/lib/graph";
 import Avatar from "./Avatar";
 
-type Person = { id: string; name: string; status: Status };
-type Filter = "todos" | Status;
-
-const FILTERS: { key: Filter; label: string }[] = [
-  { key: "todos", label: "Todos" },
-  { key: "confirmado", label: "Confirmados" },
-  { key: "pendiente", label: "Pendientes" },
-  { key: "rechazado", label: "No van" },
-];
+type Person = { id: string; name: string };
 
 /** Color estable por persona (no revela a qué rama pertenece). */
 function colorFor(id: string) {
@@ -22,51 +13,30 @@ function colorFor(id: string) {
   return BRANCH_COLORS[h % BRANCH_COLORS.length];
 }
 
-/** Todos los invitados del evento en lista, sin la red de quién invitó a quién. */
-export default function PeopleList({ people, meId, hostName }: { people: Person[]; meId: string; hostName: string }) {
-  const [filter, setFilter] = useState<Filter>("todos");
-  const [q, setQ] = useState("");
-
-  const counts = useMemo(() => {
-    const c: Record<Filter, number> = { todos: people.length, confirmado: 0, pendiente: 0, rechazado: 0 };
-    for (const p of people) c[p.status]++;
-    return c;
-  }, [people]);
-
-  const needle = q
+const fold = (s: string) =>
+  s
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
     .trim();
-  const shown = people.filter(
-    (p) =>
-      (filter === "todos" || p.status === filter) &&
-      (!needle ||
-        p.name
-          .normalize("NFD")
-          .replace(/[̀-ͯ]/g, "")
-          .toLowerCase()
-          .includes(needle)),
-  );
+
+/** Todos los invitados del evento, solo con su nombre: sin estados ni quién invitó a quién. */
+export default function PeopleList({ people, meId, hostName }: { people: Person[]; meId: string; hostName: string }) {
+  const [q, setQ] = useState("");
+  const needle = fold(q);
+  const shown = needle ? people.filter((p) => fold(p.name).includes(needle)) : people;
 
   return (
     <section className="panel-card">
       <div className="card-head">
         <h2>Lista de invitados</h2>
         <span className="muted small">
-          {counts.confirmado} de {counts.todos} confirmados
+          {people.length} {people.length === 1 ? "persona" : "personas"}
         </span>
       </div>
 
-      <div className="people-tools">
-        <div className="chips">
-          {FILTERS.map((f) => (
-            <button key={f.key} className={`chip ${filter === f.key ? "on" : ""}`} onClick={() => setFilter(f.key)}>
-              {f.label} <span className="muted">{counts[f.key]}</span>
-            </button>
-          ))}
-        </div>
-        {people.length > 8 && (
+      {people.length > 8 && (
+        <div className="people-tools">
           <input
             className="input"
             type="search"
@@ -75,11 +45,11 @@ export default function PeopleList({ people, meId, hostName }: { people: Person[
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
-        )}
-      </div>
+        </div>
+      )}
 
       <ul className="people-list">
-        {filter === "todos" && !needle && (
+        {!needle && (
           <li>
             <Avatar name={hostName} color={ROOT_COLOR} size={32} />
             <span className="people-name">{hostName}</span>
@@ -88,17 +58,14 @@ export default function PeopleList({ people, meId, hostName }: { people: Person[
         )}
         {shown.map((p) => (
           <li key={p.id} className={p.id === meId ? "me" : ""}>
-            <Avatar name={p.name} color={colorFor(p.id)} status={p.status} size={32} />
+            <Avatar name={p.name} color={colorFor(p.id)} status="confirmado" size={32} />
             <span className="people-name">
               {p.name}
               {p.id === meId && <span className="muted small"> (tú)</span>}
             </span>
-            <span className={`status-pill s-${p.status}`}>
-              <span className="dot" /> {STATUS_LABEL[p.status]}
-            </span>
           </li>
         ))}
-        {shown.length === 0 && <li className="muted small">Nadie por aquí.</li>}
+        {shown.length === 0 && <li className="muted small">Nadie con ese nombre.</li>}
       </ul>
     </section>
   );
