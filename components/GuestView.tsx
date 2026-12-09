@@ -9,6 +9,7 @@ import ShareBox from "./ShareBox";
 import AddGuestForm from "./AddGuestForm";
 import Avatar, { AvatarStack } from "./Avatar";
 import Lattice from "./Lattice";
+import PeopleList from "./PeopleList";
 
 type Props = {
   me: { id: string; name: string; status: Status; username: string };
@@ -16,9 +17,11 @@ type Props = {
   settings: Settings;
   tree: TreeGuest[];
   inviteBlockedReason: string | null;
+  everyone: { id: string; name: string; status: Status }[];
+  eventWhen: string;
 };
 
-export default function GuestView({ me, inviterName, settings, tree, inviteBlockedReason }: Props) {
+export default function GuestView({ me, inviterName, settings, tree, inviteBlockedReason, everyone, eventWhen }: Props) {
   const [pending, start] = useTransition();
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -49,10 +52,10 @@ export default function GuestView({ me, inviterName, settings, tree, inviteBlock
           {settings.message && <p className="message">{settings.message}</p>}
           {(settings.event_date || settings.event_place) && (
             <dl className="facts">
-              {settings.event_date && (
+              {eventWhen && (
                 <div>
                   <dt>Cuándo</dt>
-                  <dd>{settings.event_date}</dd>
+                  <dd>{eventWhen}</dd>
                 </div>
               )}
               {settings.event_place && (
@@ -147,6 +150,8 @@ export default function GuestView({ me, inviterName, settings, tree, inviteBlock
           </ul>
         )}
       </section>
+
+      <PeopleList people={everyone} meId={me.id} hostName={settings.host_name} />
 
       <footer className="foot">
         <span className="muted small">

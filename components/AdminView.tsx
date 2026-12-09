@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { deleteGuest, logout, moveGuest, renameGuest, saveSettings, setGuestStatus } from "@/app/actions";
 import { STATUS_LABEL, type Settings, type Status, type TreeGuest } from "@/lib/types";
 import GuestTree, { HOST_ID } from "./GuestTree";
+import { formatEventDate, isEventDate, joinEventDate, splitEventDate } from "@/lib/date";
 import Avatar from "./Avatar";
 import { colorMap } from "@/lib/graph";
 import ShareBox from "./ShareBox";
@@ -511,7 +512,7 @@ function SettingsModal({ settings, onClose }: { settings: Settings; onClose: () 
         <h2>Ajustes de la invitación</h2>
         {field("event_title", "Nombre del evento", "Cumpleaños de …")}
         {field("host_name", "Tu nombre (anfitrión)")}
-        {field("event_date", "Fecha y hora", "Sábado 20 de diciembre, 8:00 p. m.")}
+        <EventDateField value={s.event_date} onChange={(v) => setS({ ...s, event_date: v })} />
         {field("event_place", "Lugar", "Dirección o nombre del sitio")}
         <label>
           <span className="label">Mensaje de la invitación</span>
@@ -552,6 +553,45 @@ function SettingsModal({ settings, onClose }: { settings: Settings; onClose: () 
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+function EventDateField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { date, time } = splitEventDate(value);
+  const legacy = value && !isEventDate(value) ? value : null;
+  return (
+    <div className="field">
+      <span className="label">Fecha y hora</span>
+      <div className="date-row">
+        <input
+          className="input"
+          type="date"
+          aria-label="Fecha"
+          value={date}
+          onChange={(e) => onChange(joinEventDate(e.target.value, time))}
+          onClick={(e) => e.currentTarget.showPicker?.()}
+        />
+        <input
+          className="input"
+          type="time"
+          aria-label="Hora"
+          value={time}
+          disabled={!date}
+          onChange={(e) => onChange(joinEventDate(date, e.target.value))}
+          onClick={(e) => e.currentTarget.showPicker?.()}
+        />
+        {value && (
+          <button type="button" className="btn btn-link small" onClick={() => onChange("")}>
+            Quitar
+          </button>
+        )}
+      </div>
+      {legacy ? (
+        <span className="muted small">Ahora pone «{legacy}». Elige una fecha para reemplazarlo.</span>
+      ) : date ? (
+        <span className="muted small">Se verá así: {formatEventDate(value)}</span>
+      ) : null}
     </div>
   );
 }

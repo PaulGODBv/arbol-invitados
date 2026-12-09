@@ -3,6 +3,7 @@ import { db, descendantIds } from "@/lib/db";
 import { getSession } from "@/lib/session";
 import type { TreeGuest } from "@/lib/types";
 import GuestView from "@/components/GuestView";
+import { formatEventDate } from "@/lib/date";
 
 export const dynamic = "force-dynamic";
 
@@ -35,8 +36,15 @@ export default async function Home() {
   else if (settings.max_invites > 0 && directCount >= settings.max_invites)
     inviteBlockedReason = `Ya añadiste el máximo de ${settings.max_invites} invitados.`;
 
+  // Lista de todos (solo nombre y estado): sin quién invitó a quién ni credenciales.
+  const everyone = all
+    .map((g) => ({ id: g.id, name: g.name, status: g.status }))
+    .sort((a, b) => a.name.localeCompare(b.name, "es"));
+
   return (
     <GuestView
+      everyone={everyone}
+      eventWhen={settings.event_date ? formatEventDate(settings.event_date) : ""}
       me={{ id: me.id, name: me.name, status: me.status, username: me.username }}
       inviterName={inviter ?? settings.host_name}
       settings={settings}

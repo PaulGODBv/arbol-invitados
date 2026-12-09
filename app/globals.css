@@ -353,3 +353,23 @@ select.input { appearance: auto; }
 @media (prefers-reduced-motion: reduce) {
   .lattice-sq, .cnode.s-root .cnode-circle::before, .cnode.is-hit .cnode-circle { animation: none; }
 }
+
+/* ---------- Fecha del evento (ajustes) ---------- */
+.field { display: grid; gap: 6px; }
+.field .label { margin-bottom: 0; }
+.date-row { display: flex; gap: 8px; align-items: center; }
+.date-row .input[type="date"] { flex: 1.4; }
+.date-row .input[type="time"] { flex: 1; }
+.date-row .input:disabled { opacity: 0.45; }
+.date-row input::-webkit-calendar-picker-indicator { filter: invert(0.85); cursor: pointer; }
+.date-row .input { cursor: pointer; }
+
+/* ---------- Lista de todos los invitados ---------- */
+.people-tools { display: grid; gap: 10px; margin-bottom: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.people-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 420px; overflow-y: auto; }
+.people-list li { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; }
+.people-list li:hover { background: var(--charcoal); }
+.people-list li.me { background: var(--charcoal); }
+.people-name { flex: 1; font-weight: 500; font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 520px) { .date-row { flex-wrap: wrap; } .date-row .input[type="date"] { flex-basis: 100%; } }
