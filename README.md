@@ -23,24 +23,16 @@ Sin variables de Supabase, los datos se guardan en `.data/db.json`.
 
 ## Publicar (Supabase + Vercel)
 
-### 1. Supabase
-1. Crea un proyecto en https://supabase.com.
-2. **SQL Editor → New query** → pega el contenido de `supabase/schema.sql` → **Run**.
-3. En **Project Settings → API** copia:
-   - **Project URL** → `SUPABASE_URL`
-   - La clave **secret** (`sb_secret_…`, o la antigua `service_role`) → `SUPABASE_SECRET_KEY`
+1. En https://vercel.com → **Add New → Project** → importa el repositorio.
+2. En el proyecto: **Storage → Supabase** (integración de Vercel). Vercel recibe sola la variable
+   `POSTGRES_URL`; nadie copia claves a mano.
+3. En **Settings → Environment Variables** añade `ADMIN_PASSWORD` (una contraseña larga).
+4. **Redeploy**. Las tablas se crean solas en la primera visita (`CREATE TABLE IF NOT EXISTS`);
+   `supabase/schema.sql` queda como referencia por si prefieres crearlas a mano.
+5. Entra en `https://tu-app.vercel.app/entrar` con usuario `admin` y tu contraseña.
 
-   La clave secreta solo se usa en el servidor. Las tablas tienen RLS activado sin políticas,
-   así que nadie puede leerlas desde fuera con la clave pública.
-
-### 2. Vercel
-1. Sube la carpeta `invitacion` a un repositorio de GitHub (el `.gitignore` ya excluye `.env.local` y `.data`).
-2. En https://vercel.com → **Add New → Project** → importa el repositorio.
-3. En **Environment Variables** añade:
-   - `SUPABASE_URL`
-   - `SUPABASE_SECRET_KEY`
-   - `ADMIN_PASSWORD` → una contraseña larga, distinta de `admin123`
-4. **Deploy**. Entra en `https://tu-app.vercel.app/entrar` con `admin` y tu contraseña.
+Alternativa sin la integración: define `SUPABASE_URL` y `SUPABASE_SECRET_KEY` (clave secreta de
+Project Settings → API) en lugar de `POSTGRES_URL`.
 
 > Si cambias `ADMIN_PASSWORD`, se cierran todas las sesiones de admin abiertas.
 
@@ -67,7 +59,7 @@ app/actions.ts        acciones del servidor (permisos incluidos)
 app/page.tsx          invitación del invitado
 app/admin/page.tsx    panel del superadmin
 app/i/[code]/route.ts enlace personal
-lib/db.ts             Supabase (o archivo local si no hay Supabase)
+lib/db.ts             Postgres de Supabase (o archivo local si no hay base de datos)
 lib/session.ts        sesiones con cookie httpOnly
 components/GuestTree  grafo de nodos circulares (React Flow)
 lib/graph.ts          layout radial + fuerzas (d3-force) y colores por rama

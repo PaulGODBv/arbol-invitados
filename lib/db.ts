@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import postgres from "postgres";
 import { promises as fs } from "fs";
 import path from "path";
 import crypto from "crypto";
@@ -16,7 +17,124 @@ interface Store {
   updateSettings(patch: Partial<Settings>): Promise<void>;
 }
 
-/* ---------------- Supabase (producción) ---------------- */
+/* ---------------- Postgres directo (Supabase vía integración de Vercel) ---------------- */
+
+const SCHEMA = `
+create table if not exists public.guests (
+  id           uuid primary key default gen_random_uuid(),
+  name         text not null check (char_length(name) between 1 and 60),
+  username     text not null unique,
+  code         text not null unique,
+  parent_id    uuid references public.guests(id) on delete cascade,
+  status       text not null default 'pendiente' check (status in ('pendiente', 'confirmado', 'rechazado')),
+  created_at   timestamptz not null default now(),
+  responded_at timestamptz
+);
+create index if not exists guests_parent_idx on public.guests(parent_id);
+create table if not exists public.settings (
+  id            int primary key default 1 check (id = 1),
+  event_title   text not null default 'Mi evento',
+  host_name     text not null default 'Anfitrión',
+  event_date    text not null default '',
+  event_place   text not null default '',
+  message       text not null default '',
+  max_invites   int  not null default 0,
+  allow_invites boolean not null default true
+);
+insert into public.settings (id) values (1) on conflict (id) do nothing;
+alter table public.guests   enable row level security;
+alter table public.settings enable row level security;
+`;
+
+const GUEST_COLS = ["name", "username", "code", "parent_id", "status", "responded_at"] as const;
+const SETTINGS_COLS = ["event_title", "host_name", "event_date", "event_place", "message", "max_invites", "allow_invites"] as const;
+
+function iso(v: unknown) {
+  return v instanceof Date ? v.toISOString() : v == null ? null : String(v);
+}
+
+function toGuest(r: Record<string, unknown>): Guest {
+  return {
+    id: String(r.id),
+    name: String(r.name),
+    username: String(r.username),
+    code: String(r.code),
+    parent_id: r.parent_id ? String(r.parent_id) : null,
+    status: r.status as Guest["status"],
+    created_at: iso(r.created_at) ?? "",
+    responded_at: iso(r.responded_at),
+  };
+}
+
+/** Deja solo sslmode: los parámetros extra de Supabase (p. ej. supa=...) los rechaza el servidor. */
+function cleanUrl(raw: string) {
+  const u = new URL(raw);
+  for (const k of [...u.searchParams.keys()]) if (k !== "sslmode") u.searchParams.delete(k);
+  return u.toString();
+}
+
+class PgStore implements Store {
+  private sql: postgres.Sql;
+  private ready: Promise<unknown>;
+
+  constructor(url: string) {
+    // prepare:false porque el pooler de Supabase (puerto 6543) trabaja en modo transacción
+    this.sql = postgres(cleanUrl(url), { prepare: false, max: 1, ssl: "require", idle_timeout: 20 });
+    this.ready = this.sql.unsafe(SCHEMA).catch((e) => {
+      this.ready = Promise.resolve(); // no bloquear para siempre; el error saldrá en la siguiente consulta
+      throw e;
+    });
+  }
+
+  async listGuests() {
+    await this.ready;
+    const rows = await this.sql`select * from public.guests order by created_at`;
+    return rows.map(toGuest);
+  }
+
+  async findGuest(field: GuestField, value: string) {
+    await this.ready;
+    const rows = await this.sql`select * from public.guests where ${this.sql(field)} = ${value} limit 1`;
+    return rows[0] ? toGuest(rows[0]) : null;
+  }
+
+  async insertGuest(g: NewGuest) {
+    await this.ready;
+    const rows = await this.sql`
+      insert into public.guests (name, username, code, parent_id)
+      values (${g.name}, ${g.username}, ${g.code}, ${g.parent_id})
+      returning *`;
+    return toGuest(rows[0]);
+  }
+
+  async updateGuest(id: string, patch: Partial<Guest>) {
+    await this.ready;
+    const cols = GUEST_COLS.filter((c) => patch[c] !== undefined);
+    if (!cols.length) return;
+    await this.sql`update public.guests set ${this.sql(patch as Record<string, unknown>, cols)} where id = ${id}`;
+  }
+
+  async deleteGuest(id: string) {
+    await this.ready;
+    await this.sql`delete from public.guests where id = ${id}`; // on delete cascade borra la rama
+  }
+
+  async getSettings() {
+    await this.ready;
+    const rows = await this.sql`select * from public.settings where id = 1`;
+    const { id: _id, ...rest } = (rows[0] ?? {}) as Settings & { id?: number };
+    return { ...DEFAULT_SETTINGS, ...rest };
+  }
+
+  async updateSettings(patch: Partial<Settings>) {
+    await this.ready;
+    const cols = SETTINGS_COLS.filter((c) => patch[c] !== undefined);
+    if (!cols.length) return;
+    await this.sql`update public.settings set ${this.sql(patch as Record<string, unknown>, cols)} where id = 1`;
+  }
+}
+
+/* ---------------- Supabase con clave secreta (alternativa) ---------------- */
 
 class SupabaseStore implements Store {
   constructor(private sb: SupabaseClient) {}
@@ -136,15 +254,18 @@ let store: Store | null = null;
 
 export function db(): Store {
   if (store) return store;
+  const pgUrl = process.env.POSTGRES_URL;
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (url && key) {
+  if (pgUrl) {
+    store = new PgStore(pgUrl);
+  } else if (url && key) {
     store = new SupabaseStore(
       createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }),
     );
   } else {
     if (process.env.VERCEL) {
-      throw new Error("Faltan SUPABASE_URL y SUPABASE_SECRET_KEY en las variables de entorno de Vercel.");
+      throw new Error("Falta la base de datos: conecta Supabase al proyecto en Vercel (POSTGRES_URL).");
     }
     store = new FileStore();
   }
